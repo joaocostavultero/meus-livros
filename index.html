@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Meus Livros</title>
+<meta name="description" content="Leitor de livros em PDF que funciona sem internet.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#17352f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icones/icone-192.png">
+<link rel="apple-touch-icon" href="icones/icone-192.png">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<div id="app">
+  <main id="inicio"></main>
+  <main id="biblioteca" hidden></main>
+  <nav id="abas">
+    <button data-aba="inicio" aria-current="page"><svg viewBox="0 0 24 24"><path d="M12 6.5C9.8 5 7 4.4 3.5 4.5v13.6c3.5-.1 6.300.5 8.500 2 2.200-1.500 5-2.100 8.500-2V4.500C17 4.400 14.200 5 12 6.500zm0 0v13.600"/></svg>Início</button>
+    <button data-aba="biblioteca"><svg viewBox="0 0 24 24"><path d="M4 4h4v16H4zM8 6.500h4V20H8zM13.200 7.600l3.700-1.100 4 12.700-3.700 1.100z"/></svg>Biblioteca</button>
+  </nav>
+</div>
+
+<section id="leitor" hidden aria-label="Leitura">
+  <canvas id="livro" tabindex="0" aria-label="Página do livro"></canvas>
+  <header class="barra topo">
+    <button id="sair" class="ico" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <h1 id="lTitulo"></h1>
+    <button id="bTom" class="ico" aria-label="Cor da página"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button>
+    <button id="bSumario" class="ico" aria-label="Sumário"><svg viewBox="0 0 24 24"><path d="M5 6.500h14M5 12h14M5 17.500h9"/></svg></button>
+  </header>
+  <footer class="barra pe">
+    <input id="regua" type="range" min="1" value="1" aria-label="Ir para a página">
+    <div class="linha">
+      <span id="lPag"></span>
+      <button id="irMarca" class="texto" hidden></button>
+      <button id="marcar" class="fita"><svg viewBox="0 0 24 24"><path d="M7 3.500h10V20.500l-5-4.500-5 4.500z"/></svg><span></span></button>
+    </div>
+  </footer>
+</section>
+
+<dialog id="folha"></dialog>
+<div id="aviso" role="status" hidden></div>
+<input id="arquivos" type="file" accept="application/pdf,.pdf" multiple hidden>
+<script type="module" src="app.js"></script>
+</body>
+</html>
