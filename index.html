@@ -40,6 +40,16 @@
   </footer>
 </section>
 
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="talho" x="-5%" y="-10%" width="110%" height="125%" color-interpolation-filters="sRGB">
+  <!-- sombra na borda de cima do sulco, luz na de baixo e rebarba clara em volta -->
+  <feComponentTransfer in="SourceAlpha" result="fora"><feFuncA type="linear" slope="-1" intercept="1"/></feComponentTransfer>
+  <feGaussianBlur in="fora" stdDeviation="1.1"/><feOffset dx="1" dy="2.2"/><feComposite in2="SourceAlpha" operator="in" result="s"/>
+  <feFlood flood-color="#120400"/><feComposite in2="s" operator="in" result="sombra"/>
+  <feOffset in="fora" dx="-.6" dy="-1.3"/><feGaussianBlur stdDeviation=".35"/><feComposite in2="SourceAlpha" operator="in" result="l"/>
+  <feFlood flood-color="#b8632c"/><feComposite in2="l" operator="in" result="luz"/>
+  <feOffset in="SourceAlpha" dx=".7" dy="1.6" result="r"/><feFlood flood-color="#ffe3b5" flood-opacity=".9"/><feComposite in2="r" operator="in" result="rebarba"/>
+  <feMerge><feMergeNode in="rebarba"/><feMergeNode in="SourceGraphic"/><feMergeNode in="luz"/><feMergeNode in="sombra"/></feMerge>
+</filter></svg>
 <dialog id="folha"></dialog>
 <div id="aviso" role="status" hidden></div>
 <input id="arquivos" type="file" accept="application/pdf,.pdf" multiple hidden>
