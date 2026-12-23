@@ -1,6 +1,6 @@
 /* Guarda o app inteiro no aparelho. Os livros ficam em outro lugar (IndexedDB) e não são tocados aqui.
    Ao publicar uma mudança, troque o número da versão. */
-const CACHE="meus-livros-v6";
+const CACHE="meus-livros-v7";
 const FILES=["./","estilo.css","app.js","pagina.js","manifest.webmanifest","icones/app-192.png","icones/app-512.png","lib/pdf.js","lib/pdf.worker.js",
 "arte/cena.webp","arte/mesa.webp","arte/tabua.webp","arte/fundo.webp",
 "lib/cinzel-latin-700-normal.woff2","lib/albert-sans-latin-400-normal.woff2","lib/albert-sans-latin-600-normal.woff2","lib/albert-sans-latin-700-normal.woff2",
