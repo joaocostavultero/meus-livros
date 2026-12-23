@@ -6,7 +6,7 @@ uniform float uAlt,uDpr,uZ,uR,uRmax,uCurl,uTom,uStackE,uStackD,uSpread;
 uniform vec2 uT,uO,uTam,uPt,uN;
 uniform vec4 uTem,uEsc;               /* frente, verso, baixo, esquerda */
 uniform sampler2D sA,sB,sC,sL;
-uniform vec3 uMesa;
+uniform sampler2D sM; uniform vec2 uMesa; uniform float uTemM;
 float px;
 vec3 papel(){return uTom>1.5?vec3(.085,.09,.088):uTom>.5?vec3(.955,.900,.790):vec3(.985,.985,.975);}
 vec3 tom(vec3 c,float esc){
@@ -28,7 +28,10 @@ void main(){
   vec2 pe=p+vec2(W,0.);
   float temD=uCurl>.5?max(uTem.x,uTem.z):uTem.x, temE=uTem.w;
   /* mesa e sombra do livro */
-  vec3 c=uMesa;
+  vec2 um=(s*uDpr-uMesa*.5)/max(uMesa.x/900.,uMesa.y/1500.)/vec2(900.,1500.)+.5;
+  vec3 c=uTemM>.5?texture2D(sM,um).rgb:vec3(.30,.16,.09);
+  vec2 lz=(s*uDpr-uMesa*vec2(.5,.10))/(uMesa*vec2(.9,.62));float lu=exp(-dot(lz,lz)*1.1);
+  c=c*(.45+1.25*lu)+vec3(.16,.065,.015)*lu*lu; if(uTom>1.5)c*=.42;
   float x0=temE>.5?-W-uStackE:0., x1=temD>.5?W+uStackD:0.;
   vec2 fq=max(vec2(max(x0-p.x,p.x-x1),max(-p.y,p.y-H-3.)),0.);
   c*=1.-.45*exp(-length(fq)/9.);
@@ -77,7 +80,7 @@ void main(){
   }
   gl_FragColor=vec4(c,1.);
 }`;
-const NOMES=["uAlt","uDpr","uZ","uR","uRmax","uCurl","uTom","uStackE","uStackD","uSpread","uT","uO","uTam","uPt","uN","uTem","uEsc","uMesa","sA","sB","sC","sL"];
+const NOMES=["uAlt","uDpr","uZ","uR","uRmax","uCurl","uTom","uStackE","uStackD","uSpread","uT","uO","uTam","uPt","uN","uTem","uEsc","uMesa","sM","uTemM","sA","sB","sC","sL"];
 
 export class Tela{
   constructor(cv,aoVoltar){
@@ -89,26 +92,29 @@ export class Tela{
   inicia(){
     const gl=this.cv.getContext("webgl",{alpha:false,antialias:false,preserveDrawingBuffer:false});
     if(!gl)throw new Error("sem WebGL");
-    this.gl=gl;this.tx.clear();
+    this.gl=gl;this.tx.clear();this.mTex=null;
     const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS)&&!gl.isContextLost())throw new Error(gl.getShaderInfoLog(o));return o};
     const p=gl.createProgram();gl.attachShader(p,sh(gl.VERTEX_SHADER,VS));gl.attachShader(p,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(p);gl.useProgram(p);
     gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
     const a=gl.getAttribLocation(p,"a");gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
     this.u={};for(const n of NOMES)this.u[n]=gl.getUniformLocation(p,n);
-    ["sA","sB","sC","sL"].forEach((n,i)=>gl.uniform1i(this.u[n],i));
+    ["sA","sB","sC","sL","sM"].forEach((n,i)=>gl.uniform1i(this.u[n],i));
+    if(this.mImg)this.poeMadeira();
     this.max=Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE),4096);
   }
-  tem(n){return this.tx.has(n)}
+  async madeira(url){if(this.mImg)return;const i=new Image();i.src=url;try{await i.decode();this.mImg=i;this.poeMadeira()}catch{}}
+  poeMadeira(){if(!this.gl)return;this.mTex=this.gl.createTexture();this.param(this.mTex,this.mImg)}
+  param(id,img){const gl=this.gl;gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,id);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,img);
+    for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v)}
   poe(n,canvas,escura){
     const gl=this.gl;if(!gl)return;
     let t=this.tx.get(n);if(!t){t={id:gl.createTexture()};this.tx.set(n,t)}
-    t.escura=escura;gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,t.id);
-    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,canvas);
-    for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
+    t.escura=escura;this.param(t.id,canvas);
   }
   tira(n){const t=this.tx.get(n);if(t){this.gl?.deleteTexture(t.id);this.tx.delete(n)}}
   limpa(){for(const n of[...this.tx.keys()])this.tira(n)}
-  /* q: {W,H,ox,oy,z,tx,ty,tom,mesa,dupla,pilhaE,pilhaD,A,B,C,L,dobra:{pt,n,R}|null,Rmax,total} */
+  /* q: {W,H,ox,oy,z,tx,ty,tom,dupla,pilhaE,pilhaD,A,B,C,L,dobra:{pt,n,R}|null,Rmax,total} */
   desenha(q){
     const gl=this.gl,u=this.u;if(!gl)return;
     gl.viewport(0,0,this.cv.width,this.cv.height);
@@ -119,7 +125,7 @@ export class Tela{
     gl.uniform4fv(u.uTem,tem);gl.uniform4fv(u.uEsc,esc);
     gl.uniform1f(u.uAlt,this.cv.height);gl.uniform1f(u.uDpr,q.dpr);gl.uniform1f(u.uZ,q.z);
     gl.uniform2f(u.uT,q.tx,q.ty);gl.uniform2f(u.uO,q.ox,q.oy);gl.uniform2f(u.uTam,q.W,q.H);
-    gl.uniform1f(u.uTom,q.tom);gl.uniform3fv(u.uMesa,q.mesa);gl.uniform1f(u.uSpread,q.dupla?1:0);
+    gl.uniform1f(u.uTom,q.tom);gl.uniform2f(u.uMesa,this.cv.width,this.cv.height);gl.uniform1f(u.uTemM,this.mTex?1:0);if(this.mTex){gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,this.mTex)}gl.uniform1f(u.uSpread,q.dupla?1:0);
     gl.uniform1f(u.uStackE,q.pilhaE);gl.uniform1f(u.uStackD,q.pilhaD);gl.uniform1f(u.uRmax,q.Rmax);
     gl.uniform1f(u.uCurl,q.dobra?1:0);
     if(q.dobra){gl.uniform2fv(u.uPt,q.dobra.pt);gl.uniform2fv(u.uN,q.dobra.n);gl.uniform1f(u.uR,q.dobra.R)}

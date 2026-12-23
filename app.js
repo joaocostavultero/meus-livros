@@ -91,12 +91,12 @@ function opcoes(l){
 function renomeia(l){
   const i=el("input",{type:"text",value:l.titulo,"aria-label":"Título"});
   const f=el("form",{onsubmit:async e=>{e.preventDefault();const t=i.value.trim();if(t){l.titulo=t;await salva(l);mostra()}folha.close()}},el("h2",{},"Mudar o título"),i,
-    el("div",{class:"botoes"},el("button",{type:"button",class:"leve",onclick:()=>folha.close()},"Cancelar"),el("button",{class:"cheio"},"Salvar título")));
+    el("div",{class:"botoes"},el("button",{type:"button",class:"leve",onclick:()=>folha.close()},"Cancelar"),el("button",{class:"ouro"},"Salvar título")));
   abreFolha(f);i.focus();i.select();
 }
 function apaga(l){abreFolha(el("h2",{},`Apagar ${l.titulo}?`),el("p",{},"O livro e o marcador saem do aplicativo. O PDF original nos arquivos do telefone continua lá."),
   el("div",{class:"botoes"},el("button",{class:"leve",onclick:()=>folha.close()},"Cancelar"),
-  el("button",{class:"cheio",onclick:async()=>{folha.close();await banco(["livros","arquivos"],"readwrite",(s,f)=>{s.delete(l.id);f.delete(l.id)});livros=livros.filter(x=>x!==l);mostra();avisa("Livro apagado.")}},"Apagar")))}
+  el("button",{class:"ouro",onclick:async()=>{folha.close();await banco(["livros","arquivos"],"readwrite",(s,f)=>{s.delete(l.id);f.delete(l.id)});livros=livros.filter(x=>x!==l);mostra();avisa("Livro apagado.")}},"Apagar")))}
 async function estado(l,e){
   const antes={estado:l.estado,marca:l.marca,mexido:l.mexido,fim:l.fim};
   l.estado=e;l.mexido=Date.now();if(e==="lido"){l.fim=Date.now();l.marca=0}if(e==="novo")l.marca=0;
@@ -105,38 +105,52 @@ async function estado(l,e){
 }
 
 /* ---------- início e biblioteca ---------- */
-const botaoAdd=(c="cheio")=>el("button",{class:c,onclick:()=>$("#arquivos").click()},"Adicionar livros");
+const MAIS='<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
+const botaoAdd=()=>el("button",{class:"ouro",onclick:()=>$("#arquivos").click()},svg(MAIS),"Adicionar livros");
+const partes=l=>{const m=l.titulo.match(/^(.{2,40}?)(?::\s+|\s+[-–]\s+)(.+)$/);return m?[m[1],m[2][0].toUpperCase()+m[2].slice(1)]:[l.titulo,""]};
 const situacao=l=>l.estado==="lido"?"Lido":l.estado==="lendo"?(l.marca?`Lendo, pág. ${l.marca}`:"Lendo"):`${l.paginas} páginas`;
 function capa(l){const u=capaUrl(l);
   return el("button",{class:"capa "+l.estado,style:`--prop:${Math.min(1,Math.max(.6,l.prop||.707))}`,"aria-label":`Abrir ${l.titulo}`,onclick:()=>le(l)},u?el("img",{src:u,alt:""}):null,l.estado==="lido"?el("span",{class:"selo"},svg(VISTO)):null)}
-const cartao=l=>el("div",{class:"livro"},capa(l),el("div",{class:"nome"},l.titulo),
-  el("div",{class:"info "+l.estado},el("span",{},situacao(l)),el("button",{"aria-label":`Opções de ${l.titulo}`,onclick:()=>opcoes(l)},svg(PONTOS))));
+/* o livro fica em pé na estante; a etiqueta fica na madeira e abre as opções */
+const cartao=l=>el("div",{class:"livro"},el("div",{class:"vao"},capa(l)),
+  el("button",{class:"etiqueta "+l.estado,"aria-label":`Opções de ${l.titulo}`,onclick:()=>opcoes(l)},el("span",{class:"nome"},partes(l)[0]),el("span",{class:"info"},situacao(l)),svg(PONTOS)));
 const porTitulo=(a,b)=>a.titulo.localeCompare(b.titulo,"pt-BR",{numeric:true});
+const colunas=()=>Math.max(2,Math.min(7,Math.floor((Math.min(innerWidth,960)-8)/112)));
+const prateleira=(ls,n)=>el("div",{class:"prateleira",style:`--n:${n}`},...ls.map(cartao));
+const secao=(t,q,cor)=>el("h2",{class:"secao",style:`--cor:${cor}`},t,el("span",{},String(q)));
+const corrida=ls=>el("div",{class:"corrida"},el("div",{class:"prateleira solta"},...ls.map(cartao)));
 
 function mostra(){
   const lendo=livros.filter(l=>l.estado==="lendo").sort((a,b)=>(b.mexido||0)-(a.mexido||0)),
-        lidos=livros.filter(l=>l.estado==="lido").sort((a,b)=>(b.fim||0)-(a.fim||0));
+        lidos=livros.filter(l=>l.estado==="lido").sort((a,b)=>(b.fim||0)-(a.fim||0)),
+        novos=livros.filter(l=>l.estado==="novo").sort(porTitulo);
   const i=$("#inicio"),b=$("#biblioteca");
   /* início */
-  if(!livros.length)i.replaceChildren(el("h1",{},"Meus Livros"),el("div",{class:"vazio"},el("p",{},"Escolha os PDFs que estão no seu telefone. Eles ficam guardados aqui e abrem sem internet."),botaoAdd()));
+  const f=[el("div",{class:"cena"},el("h1",{},"Meus Livros"))];
+  if(!livros.length)f.push(el("div",{class:"vazio"},el("p",{},"Escolha os PDFs que estão no seu telefone. Eles ficam guardados aqui e abrem sem internet."),botaoAdd()));
   else{
-    const f=[el("h1",{},"Lendo agora")];
-    if(lendo.length){const l=lendo[0];
-      f.push(el("section",{class:"agora"},capa(l),el("div",{},el("h2",{},l.titulo),el("p",{},l.marca?`Página ${l.marca} de ${l.paginas}`:`${l.paginas} páginas, sem marcador`),
-        el("div",{class:"trilho"},el("i",{style:`width:${(l.marca/l.paginas*100)||0}%`})),el("button",{class:"cheio",onclick:()=>le(l)},l.marca?"Continuar":"Começar"))));
-      if(lendo.length>1)f.push(el("h2",{},"Também lendo"),el("div",{class:"fileira"},...lendo.slice(1).map(cartao)));
-    }else f.push(el("div",{class:"vazio"},el("p",{},"Nenhum livro em leitura. Abra um da biblioteca e toque em Marcar página para ele aparecer aqui."),el("button",{class:"cheio",onclick:()=>aba("biblioteca")},"Escolher um livro")));
-    f.push(el("h2",{},lidos.length?`Lidos: ${lidos.length} de ${livros.length}`:"Lidos"),lidos.length?el("div",{class:"fileira"},...lidos.map(cartao)):el("p",{},"Os livros que você terminar ficam aqui."));
-    i.replaceChildren(...f);
+    if(lendo.length){const l=lendo[0],[n,sub]=partes(l),pc=Math.round(l.marca/l.paginas*100)||0,u=capaUrl(l);
+      f.push(el("section",{class:"agora"},u&&el("img",{class:"clima",src:u,alt:""}),capa(l),el("div",{},el("p",{class:"rotulo"},"Lendo agora"),el("h2",{},n),sub&&el("p",{class:"sub"},sub),
+        el("div",{class:"trilho"},el("i",{style:`width:${pc}%`})),el("p",{class:"conta"},l.marca?`Página ${l.marca} de ${l.paginas}`:"Sem marcador ainda"),
+        el("button",{class:"ouro",onclick:()=>le(l)},l.marca?"Continuar":"Começar"))));
+      if(lendo.length>1)f.push(secao("Também lendo",lendo.length-1,"#ff7a5c"),corrida(lendo.slice(1)));
+    }else f.push(el("div",{class:"vazio"},el("p",{},"Nenhum livro em leitura. Abra um deles e toque em Marcar página para ele aparecer aqui em destaque.")));
+    f.push(secao("Lidos",lidos.length,"#4fd08d"),lidos.length?corrida(lidos):el("p",{class:"nota"},"Quando você terminar um livro, ele vem para esta estante."));
+    if(novos.length)f.push(secao("Para ler",novos.length,"#6cb6ff"),corrida(novos));
   }
+  const rol=[...i.querySelectorAll(".corrida")].map(x=>x.scrollLeft);
+  i.replaceChildren(...f);i.querySelectorAll(".corrida").forEach((x,k)=>x.scrollLeft=rol[k]||0);
   /* biblioteca */
-  const fs={todos:["Todos",livros],lendo:["Lendo",lendo],lidos:["Lidos",lidos],novos:["Não lidos",livros.filter(l=>l.estado==="novo")]};
-  const lista=[...fs[filtro][1]].sort(porTitulo),rolou=b.querySelector(".filtros")?.scrollLeft||0;
-  b.replaceChildren(el("div",{class:"cabeca"},el("h1",{},"Biblioteca"),botaoAdd("leve")),
-    el("div",{class:"filtros"},...Object.entries(fs).map(([k,[n,x]])=>el("button",{"aria-pressed":String(k===filtro),onclick:()=>{filtro=k;mostra()}},`${n} ${x.length}`))),
-    lista.length?el("div",{class:"grade"},...lista.map(cartao)):el("div",{class:"vazio"},el("p",{},livros.length?"Nenhum livro aqui por enquanto.":"Sua biblioteca está vazia. Toque em Adicionar livros e escolha os PDFs do telefone.")));
+  const fs={todos:["Todos",livros],lendo:["Lendo",lendo],lidos:["Lidos",lidos],novos:["Para ler",novos]};
+  const lista=[...fs[filtro][1]].sort(porTitulo),rolou=b.querySelector(".filtros")?.scrollLeft||0,n=colunas(),filas=[];
+  for(let k=0;k<lista.length;k+=n)filas.push(prateleira(lista.slice(k,k+n),n));
+  b.replaceChildren(el("div",{class:"cena baixa"},el("h1",{},"Biblioteca")),
+    el("div",{class:"filtros"},...Object.entries(fs).map(([k,[t,x]])=>el("button",{class:"f-"+k,"aria-pressed":String(k===filtro),onclick:()=>{filtro=k;mostra()}},t,el("b",{},String(x.length))))),
+    lista.length?el("div",{class:"estante"},...filas):el("div",{class:"vazio"},el("p",{},livros.length?"Nenhum livro aqui por enquanto.":"Sua estante está vazia. Escolha os PDFs que estão no telefone.")),
+    el("div",{class:"mais"},botaoAdd()));
   b.querySelector(".filtros").scrollLeft=rolou;
 }
+let nCol=colunas();addEventListener("resize",()=>{if(colunas()!==nCol){nCol=colunas();mostra()}});
 function aba(a){for(const m of["inicio","biblioteca"])$("#"+m).hidden=m!==a;
   document.querySelectorAll("#abas button").forEach(x=>x.dataset.aba===a?x.setAttribute("aria-current","page"):x.removeAttribute("aria-current"));scrollTo(0,0)}
 document.querySelectorAll("#abas button").forEach(x=>x.onclick=()=>aba(x.dataset.aba));
@@ -209,7 +223,7 @@ class Leitura{
       A=de.R;C=pa.R;B=this.dupla?pa.L:0;E=de.L;
     }
     const resto=1-(this.cur-1)/Math.max(1,this.N-1),pm=Math.min(this.dupla?9:5,1+this.N/14);
-    tela.desenha({W:this.W,H:this.H,ox:this.ox,oy:this.oy,z:this.z,tx:this.tx,ty:this.ty,dpr:this.dpr,tom:cfg.tom||0,mesa:[.059,.141,.125],dupla:this.dupla,
+    tela.desenha({W:this.W,H:this.H,ox:this.ox,oy:this.oy,z:this.z,tx:this.tx,ty:this.ty,dpr:this.dpr,tom:cfg.tom||0,dupla:this.dupla,
       pilhaE:this.dupla?pm*(1-resto):0,pilhaD:pm*resto,A,B,C,L:E,total:this.N,Rmax:this.Rm(),dobra:d&&this.geo(d)});
   }
   Rm(){return this.W*.13}
@@ -298,7 +312,7 @@ async function le(l){
     const v=(await doc.getPage(Math.min(3,doc.numPages))).getViewport({scale:1});
     leitor.hidden=false;leitor.classList.toggle("limpo",innerHeight<480);document.body.classList.add("lendoAgora");$("#app").inert=true;
     tela??=new Tela(cv,()=>{for(const n of leitura?.folhas.keys()||[])leitura.sobe(n);leitura?.suja()});
-    $("#lTitulo").textContent=l.titulo;leitura=new Leitura(l,doc,v.width/v.height);leitura.barras();leitura.suja();
+    $("#lTitulo").textContent=partes(l)[0];leitura=new Leitura(l,doc,v.width/v.height);tela.madeira("arte/mesa.webp").then(()=>leitura?.suja());leitura.barras();leitura.suja();
     history.pushState({leitor:1},"");acesa();cv.focus({preventScroll:true});
   }catch(e){console.error(e);doc?.destroy();leitor.hidden=true;$("#app").inert=false;document.body.classList.remove("lendoAgora");avisa("Não consegui abrir este livro. Apague e adicione o PDF de novo.")}
   abrindo=false;
@@ -324,7 +338,7 @@ $("#bSumario").onclick=async()=>{
   if(leitura!==r)return;
   if(!itens.length){ /* sem sumário no arquivo: vai pelo número */
     const i=el("input",{type:"text",inputmode:"numeric","aria-label":"Número da página",placeholder:`1 a ${r.N}`});
-    abreFolha(el("form",{onsubmit:e=>{e.preventDefault();const n=parseInt(i.value);folha.close();if(n)r.vai(n)}},el("h2",{},"Ir para a página"),el("p",{},"Este PDF não traz sumário. Digite o número da página."),i,el("div",{class:"botoes"},el("button",{class:"cheio"},"Ir"))));i.focus();return}
+    abreFolha(el("form",{onsubmit:e=>{e.preventDefault();const n=parseInt(i.value);folha.close();if(n)r.vai(n)}},el("h2",{},"Ir para a página"),el("p",{},"Este PDF não traz sumário. Digite o número da página."),i,el("div",{class:"botoes"},el("button",{class:"ouro"},"Ir"))));i.focus();return}
   let at=-1;itens.forEach((x,k)=>{if(x[1]<=r.cur)at=k});
   abreFolha(el("h2",{},"Sumário"),...itens.map(([t,p,nv],k)=>el("button",{class:"item",style:nv?`padding-left:${nv*18+(k===at?14:0)}px`:null,"aria-current":k===at?"true":null,onclick:()=>{folha.close();r.vai(p)}},el("span",{},t),el("span",{},String(p)))));
   folha.querySelector("[aria-current]")?.scrollIntoView({block:"center"});

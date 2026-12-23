@@ -1,4 +1,4 @@
-{"name":"Meus Livros","short_name":"Meus Livros","description":"Leitor de livros em PDF que funciona sem internet.","lang":"pt-BR","id":"./","start_url":"./","scope":"./","display":"standalone","background_color":"#17352f","theme_color":"#17352f","icons":[
+{"name":"Meus Livros","short_name":"Meus Livros","description":"Leitor de livros em PDF que funciona sem internet.","lang":"pt-BR","id":"./","start_url":"./","scope":"./","display":"standalone","background_color":"#1d1440","theme_color":"#1d1440","icons":[
 {"src":"icones/icone-192.png","sizes":"192x192","type":"image/png"},
 {"src":"icones/icone-512.png","sizes":"512x512","type":"image/png"},
 {"src":"icones/icone-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}]}
