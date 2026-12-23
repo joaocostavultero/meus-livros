@@ -231,8 +231,9 @@ class Leitura{
   geo(d){
     const W=this.W,H=this.H,gx=W,gy=d.gy;let x=d.x,y=d.y;
     if(this.dupla)for(let i=0;i<3;i++)for(const sy of[0,H]){const r=Math.hypot(gx,gy-sy),q=Math.hypot(x,y-sy);if(q>r){x*=r/q;y=sy+(y-sy)*r/q}}
-    let vx=gx-x,vy=gy-y;const lim=.55*Math.abs(vx);vy=pinca(vy,-lim,lim);
-    const D=Math.hypot(vx,vy)||.001,n=[vx/D,vy/D];
+    let vx=gx-x,vy=gy-y;const ax=Math.abs(vx),lim=ax*Math.min(.55,ax*2.2/H); /* a inclinação some junto com a dobra, para o canto fechar aos poucos */vy=pinca(vy,-lim,lim);
+    const D=Math.hypot(vx,vy);if(D<1)return null; /* folha de volta ao lugar: sem dobra, a página é desenhada plana */
+    const n=[vx/D,vy/D];
     let R=Math.min(this.Rm(),D/Math.PI*.8);if(this.dupla)R=Math.min(R,Math.max(0,2*W-D)*.35);
     const dg=Math.min(D,(D+Math.PI*R)/2);
     return{n,R:Math.max(R,.05),pt:[gx-n[0]*dg,gy-n[1]*dg]};
