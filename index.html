@@ -33,11 +33,19 @@
   <footer class="barra pe">
     <input id="regua" type="range" min="1" value="1" aria-label="Ir para a página">
     <div class="linha">
-      <span id="lPag"></span>
+      <button id="lPag" aria-describedby="irDica"></button><span id="irDica" hidden>Toque para ir a outra página</span>
       <button id="irMarca" class="texto" hidden></button>
       <button id="marcar" class="fita"><svg viewBox="0 0 24 24"><path d="M7 3.500h10V20.500l-5-4.500-5 4.500z"/></svg><span></span></button>
     </div>
   </footer>
+  <div id="gestos" hidden>
+    <div class="zonas">
+      <p><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>Toque aqui para voltar</p>
+      <p><svg viewBox="0 0 24 24"><path d="M5 8h14M5 16h14"/></svg>Toque no meio para mostrar ou esconder os botões</p>
+      <p><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>Toque aqui para avançar</p>
+    </div>
+    <div class="outros"><p>Você também pode arrastar a folha com o dedo. Para ampliar, toque duas vezes no meio.</p><button id="entendi" class="ouro">Entendi</button></div>
+  </div>
 </section>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="talho" x="-5%" y="-10%" width="110%" height="125%" color-interpolation-filters="sRGB">
@@ -53,6 +61,7 @@
 <dialog id="folha"></dialog>
 <div id="aviso" role="status" hidden></div>
 <input id="arquivos" type="file" accept="application/pdf,.pdf" multiple hidden>
+<input id="copia" type="file" hidden>
 <script type="module" src="app.js"></script>
 </body>
 </html>

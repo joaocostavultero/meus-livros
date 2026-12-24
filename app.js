@@ -7,11 +7,18 @@ const PONTOS='<svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.900"/><circle
 
 /* ---------- livros guardados no aparelho ---------- */
 const abre=new Promise((ok,no)=>{const r=indexedDB.open("meus-livros",1);
-  r.onupgradeneeded=()=>{r.result.createObjectStore("livros",{keyPath:"id"});r.result.createObjectStore("arquivos")};
-  r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
-async function banco(lojas,modo,fn){const db=await abre;return new Promise((ok,no)=>{const t=db.transaction(lojas,modo);const r=fn(...lojas.map(l=>t.objectStore(l)));
-  t.oncomplete=()=>ok(r?.result);t.onerror=t.onabort=()=>no(t.error)})}
-const salva=l=>banco(["livros"],"readwrite",s=>s.put(l));
+  r.onupgradeneeded=()=>{const n=r.result.objectStoreNames;if(!n.contains("livros"))r.result.createObjectStore("livros",{keyPath:"id"});if(!n.contains("arquivos"))r.result.createObjectStore("arquivos")};
+  r.onsuccess=()=>{r.result.onversionchange=()=>r.result.close();ok(r.result)};r.onerror=()=>no(r.error)});
+async function banco(lojas,modo,fn){const db=await abre;return new Promise((ok,no)=>{const t=db.transaction(lojas,modo);let r;
+  t.oncomplete=()=>ok(r?.result);t.onabort=()=>no(t.error||r?.error||new Error("gravação interrompida"));r=fn(...lojas.map(l=>t.objectStore(l)))})}
+/* grava primeiro e só depois muda a tela; uma gravação espera a outra. Devolve false, com aviso, se falhar */
+let vez=Promise.resolve();
+function muda(ls,campos){
+  const f=async()=>{ls=[].concat(ls);const novos=ls.map(l=>({...l,...campos(l)}));
+    try{await banco(["livros"],"readwrite",s=>{for(const n of novos)s.put(n)})}
+    catch(e){console.error(e);avisa("Não consegui salvar a mudança. O telefone pode estar sem espaço.",null,9000);return false}
+    ls.forEach((l,i)=>Object.assign(l,novos[i]));return true};
+  return vez=vez.then(f,f)}
 let livros=[],filtro="todos";
 const urls=new Map();
 const capaUrl=l=>{if(!l.capa)return null;if(!urls.has(l.id))urls.set(l.id,URL.createObjectURL(l.capa));return urls.get(l.id)};
@@ -43,33 +50,42 @@ async function titulo(doc,arquivo){
   }catch{}
   return arquivo.replace(/\.+pdf$/i,"");
 }
+let importando=false;
 async function adiciona(arqs){
-  arqs=[...arqs];let novos=0,rep=0,ruins=[];const chegou=[];
+  if(importando){avisa("Espere terminar de guardar os livros de antes.");return}
+  importando=true;try{await importa([...arqs])}finally{importando=false}}
+async function importa(arqs){
+  let novos=0,rep=0,volta=0,cheio=false;const ruins=[],chegou=[];
+  const repetido=async(l,blob)=>{if(!await banco(["arquivos"],"readonly",s=>s.count(l.id))){await banco(["arquivos"],"readwrite",s=>s.put(blob,l.id));novos++}else rep++};
   navigator.storage?.persist?.().catch(()=>{});
   for(let i=0;i<arqs.length;i++){
     const a=arqs[i];avisa(arqs.length>1?`Guardando ${i+1} de ${arqs.length}`:"Guardando o livro",null,0);
-    if(livros.some(l=>l.arquivo===a.name&&l.tamanho===a.size)){rep++;continue}
     let doc;
     try{
+      const ja=livros.find(l=>l.arquivo===a.name&&l.tamanho===a.size);if(ja){await repetido(ja,new Blob([await a.arrayBuffer()],{type:"application/pdf"}));continue}
       const buf=await a.arrayBuffer(),blob=new Blob([buf],{type:"application/pdf"});
       doc=await abrePdf(buf);
+      const igual=livros.find(l=>l.tamanho===a.size&&l.paginas===doc.numPages);if(igual){await repetido(igual,blob);continue}
       const v=(await doc.getPage(1)).getViewport({scale:1}),c=await pinta(doc,1,420,420*v.height/v.width);
       const l={id:crypto.randomUUID(),titulo:await titulo(doc,a.name),arquivo:a.name,tamanho:a.size,paginas:doc.numPages,prop:v.width/v.height,
         capa:await new Promise(r=>c.toBlob(r,"image/jpeg",.86)),estado:"novo",cat:"",marca:0,desde:Date.now()+i};
+      const k=(cfg.pend||[]).findIndex(x=>mesmo(x,l)),dela=k>=0?cfg.pend[k]:null;if(dela)Object.assign(l,daCopia(dela));
       await banco(["livros","arquivos"],"readwrite",(s,f)=>{s.put(l);f.put(blob,l.id)});
-      livros.push(l);chegou.push(l);novos++;mostra();
+      livros.push(l);if(dela){cfg.pend.splice(k,1);guardaCfg();volta++}if(!l.cat)chegou.push(l);novos++;mostra();
     }catch(e){console.error(e);
-      if(e?.name==="QuotaExceededError"){avisa("Sem espaço no telefone para guardar mais livros.");return}
+      if(e?.name==="QuotaExceededError"){cheio=true;break}
       ruins.push(e?.name==="PasswordException"?`${a.name} (tem senha)`:a.name)}
     finally{doc?.destroy()}
   }
   const p=[];
   if(novos)p.push(novos===1?"1 livro guardado":`${novos} livros guardados`);
   if(rep)p.push(rep===1?"1 já estava na biblioteca":`${rep} já estavam na biblioteca`);
+  if(volta)p.push(volta===1?"o marcador e a categoria voltaram da cópia":`${volta} voltaram com marcador e categoria`);
+  if(cheio)p.push("o telefone ficou sem espaço para o resto");
   if(ruins.length)p.push("não consegui abrir: "+ruins.join(", "));
   if(novos)aba("biblioteca");
-  if(p.length)avisa(p.join("; ")+".",null,ruins.length?9000:3500);
-  if(novos)escolheCat(chegou,{titulo:novos===1?"Em qual categoria ele fica?":"Em qual categoria eles ficam?",texto:novos===1?`${chegou[0].titulo} já está guardado.`:`${novos} livros já estão guardados.`});
+  if(p.length)avisa(p.join("; ")+".",null,ruins.length||cheio?9000:3500);
+  const q=chegou.length;if(q)escolheCat(chegou,{titulo:q===1?"Em qual categoria ele fica?":"Em qual categoria eles ficam?",texto:q===1?`${chegou[0].titulo} já está guardado.`:`${q} livros já estão guardados.`});
 }
 
 /* ---------- avisos e folha de opções ---------- */
@@ -79,7 +95,9 @@ function avisa(t,acao,ms=4500){const a=$("#aviso");clearTimeout(tAviso);a.replac
   a.hidden=false;if(ms)tAviso=setTimeout(()=>a.hidden=true,acao?Math.max(ms,7000):ms)}
 const folha=$("#folha");
 folha.onclick=e=>{if(e.target===folha)folha.close()};
-function abreFolha(...f){folha.replaceChildren(...f.filter(Boolean));if(!folha.open)folha.showModal();folha.scrollTop=0}
+/* o foco vai para o título, para o teclado não abrir sozinho */
+function abreFolha(...f){folha.replaceChildren(...f.filter(Boolean));const h=folha.querySelector("h2");h.tabIndex=-1;h.autofocus=true;
+  if(folha.open)h.focus();else folha.showModal();folha.scrollTop=0}
 
 function opcoes(l){
   const it=(t,f,c="")=>el("button",{class:"item "+c,onclick:()=>{folha.close();f()}},el("span",{},t));
@@ -87,25 +105,28 @@ function opcoes(l){
     l.estado!=="lendo"&&it("Marcar como lendo",()=>estado(l,"lendo")),
     l.estado!=="lido"&&it("Marcar como lido",()=>estado(l,"lido")),
     l.estado!=="novo"&&it("Marcar como não lido",()=>estado(l,"novo")),
-    l.marca>0&&it(`Tirar o marcador da página ${l.marca}`,async()=>{const m=l.marca;l.marca=0;await salva(l);mostra();avisa("Marcador retirado.",["Desfazer",async()=>{l.marca=m;await salva(l);mostra()}])}),
+    l.marca>0&&it(`Tirar o marcador da página ${l.marca}`,async()=>{const m=l.marca;if(!await muda(l,()=>({marca:0})))return;mostra();avisa("Marcador retirado.",["Desfazer",async()=>{if(await muda(l,()=>({marca:m})))mostra()}])}),
     it(l.cat?"Mover para outra categoria":"Colocar em uma categoria",()=>escolheCat([l])),
+    it("Salvar o PDF no telefone",()=>salvaPdf(l)),
     it("Mudar o título",()=>renomeia(l)),
     it("Apagar do aplicativo",()=>apaga(l),"perigo"));
 }
 function renomeia(l){
   const i=el("input",{type:"text",value:l.titulo,"aria-label":"Título"});
-  const f=el("form",{onsubmit:async e=>{e.preventDefault();const t=i.value.trim();if(t){l.titulo=t;await salva(l);mostra()}folha.close()}},el("h2",{},"Mudar o título"),i,
+  const f=el("form",{onsubmit:async e=>{e.preventDefault();const t=i.value.trim();folha.close();if(t&&await muda(l,()=>({titulo:t})))mostra()}},el("h2",{},"Mudar o título"),i,
     el("div",{class:"botoes"},el("button",{type:"button",class:"leve",onclick:()=>folha.close()},"Cancelar"),el("button",{class:"ouro"},"Salvar título")));
   abreFolha(f);i.focus();i.select();
 }
-function apaga(l){abreFolha(el("h2",{},`Apagar ${l.titulo}?`),el("p",{},"O livro e o marcador saem do aplicativo. O PDF original nos arquivos do telefone continua lá."),
+function apaga(l){abreFolha(el("h2",{},`Apagar ${l.titulo}?`),el("p",{},"O livro e o marcador saem do aplicativo. Se você já apagou o PDF do telefone, salve antes, porque esta pode ser a única cópia."),
+  el("button",{class:"item",onclick:()=>{folha.close();salvaPdf(l)}},el("span",{},"Salvar o PDF no telefone")),
   el("div",{class:"botoes"},el("button",{class:"leve",onclick:()=>folha.close()},"Cancelar"),
-  el("button",{class:"ouro",onclick:async()=>{folha.close();await banco(["livros","arquivos"],"readwrite",(s,f)=>{s.delete(l.id);f.delete(l.id)});livros=livros.filter(x=>x!==l);mostra();avisa("Livro apagado.")}},"Apagar")))}
+  el("button",{class:"ouro",onclick:async()=>{folha.close();try{await banco(["livros","arquivos"],"readwrite",(s,f)=>{s.delete(l.id);f.delete(l.id)})}catch(e){console.error(e);avisa("Não consegui apagar o livro.");return}
+    if(urls.has(l.id)){URL.revokeObjectURL(urls.get(l.id));urls.delete(l.id)}livros=livros.filter(x=>x!==l);mostra();avisa("Livro apagado.")}},"Apagar")))}
 async function estado(l,e){
   const antes={estado:l.estado,marca:l.marca,mexido:l.mexido,fim:l.fim};
-  l.estado=e;l.mexido=Date.now();if(e==="lido"){l.fim=Date.now();l.marca=0}if(e==="novo")l.marca=0;
-  await salva(l);mostra();if(leitura?.l===l)leitura.marcaMudou(antes.marca);
-  avisa({lido:"Marcado como lido.",lendo:"Marcado como lendo.",novo:"Marcado como não lido."}[e],["Desfazer",async()=>{const m=l.marca;Object.assign(l,antes);await salva(l);mostra();if(leitura?.l===l)leitura.marcaMudou(m)}]);
+  if(!await muda(l,()=>({estado:e,mexido:Date.now(),...(e==="lido"?{fim:Date.now()}:{}),...(e==="lendo"?{}:{marca:0})})))return;
+  mostra();if(leitura?.l===l)leitura.marcaMudou(antes.marca);
+  avisa({lido:"Marcado como lido.",lendo:"Marcado como lendo.",novo:"Marcado como não lido."}[e],["Desfazer",async()=>{const m=l.marca;if(!await muda(l,()=>antes))return;mostra();if(leitura?.l===l)leitura.marcaMudou(m)}]);
 }
 
 /* ---------- categorias: cada uma é uma estante ---------- */
@@ -127,23 +148,24 @@ async function separa(){
   const falta=livros.filter(l=>l.cat===undefined);if(!falta.length)return;
   const duvida=[];
   for(const l of falta){
-    if(generico(l.titulo)){const n=nomeArquivo(l.arquivo);if(n)l.titulo=n}
-    l.cat=palpite(l.titulo+" "+l.arquivo);if(l.cat)await salva(l);else duvida.push(l)}
+    const n=generico(l.titulo)&&nomeArquivo(l.arquivo)||l.titulo,c=palpite(n+" "+l.arquivo);
+    if(c)await muda(l,()=>({titulo:n,cat:c}));else duvida.push([l,n])}
   mostra();
-  for(const l of duvida){let doc; /* o título não diz: procura nas primeiras páginas */
+  for(const[l,n]of duvida){let doc,achou=""; /* o título não diz: procura nas primeiras páginas */
     try{const b=await banco(["arquivos"],"readonly",s=>s.get(l.id));doc=await abrePdf(await b.arrayBuffer());let t="";
-      for(let n=1;n<=Math.min(8,doc.numPages);n++)t+=" "+(await(await doc.getPage(n)).getTextContent()).items.map(i=>i.str).join(" ");
-      if(!l.cat&&/gelo e fogo|george r r martin/.test(chave(t)))l.cat=GELO;
+      for(let k=1;k<=Math.min(8,doc.numPages);k++)t+=" "+(await(await doc.getPage(k)).getTextContent()).items.map(i=>i.str).join(" ");
+      if(/gelo e fogo|george r r martin/.test(chave(t)))achou=GELO;
     }catch(e){console.error(e)}finally{doc?.destroy()}
-    await salva(l)}
+    await muda(l,()=>({titulo:n,cat:l.cat||achou}))}
   mostra();
 }
 async function guardaEm(ls,c){
   c=c.replace(/\s+/g," ").trim().slice(0,60);
   const igual=categorias().find(x=>chave(x)===chave(c));if(igual)c=igual; /* "jogos" e "Jogos" são a mesma */
-  const antes=ls.map(l=>l.cat||"");cfg.cats=categorias();if(c&&!cfg.cats.includes(c))cfg.cats.push(c);guardaCfg();
-  for(const l of ls){l.cat=c;await salva(l)}mostra();
-  avisa(ls.length===1?`${partes(ls[0])[0]} foi para ${c||SEM}.`:`${ls.length} livros foram para ${c||SEM}.`,["Desfazer",async()=>{for(let i=0;i<ls.length;i++){ls[i].cat=antes[i];await salva(ls[i])}mostra()}]);
+  const antes=new Map(ls.map(l=>[l,l.cat||""])),cs=categorias();
+  if(!await muda(ls,()=>({cat:c})))return;
+  if(c&&!cs.includes(c))cs.push(c);cfg.cats=cs;guardaCfg();mostra();
+  avisa(ls.length===1?`${partes(ls[0])[0]} foi para ${c||SEM}.`:`${ls.length} livros foram para ${c||SEM}.`,["Desfazer",async()=>{if(await muda(ls,l=>({cat:antes.get(l)})))mostra()}]);
 }
 /* folha usada nos três pontos e logo depois de adicionar */
 function escolheCat(ls,{titulo,texto,um}={}){
@@ -163,14 +185,65 @@ function opcoesCat(c){
   const move=d=>{folha.close();cs.splice(k,1);cs.splice(k+d,0,c);cfg.cats=cs;guardaCfg();mostra()};
   const i=el("input",{type:"text",maxlength:60,value:c,"aria-label":"Nome da categoria"});
   abreFolha(el("form",{class:"nova",onsubmit:async e=>{e.preventDefault();const n=i.value.replace(/\s+/g," ").trim();folha.close();if(!n||n===c)return;
-      const alvo=cs.find(x=>x!==c&&chave(x)===chave(n))||n;cfg.cats=[...new Set(cs.map(x=>x===c?alvo:x))];guardaCfg();
-      for(const l of livros)if(l.cat===c){l.cat=alvo;await salva(l)}mostra()}},el("h2",{},"Nome da categoria"),el("div",{},i,el("button",{class:"ouro"},"Salvar"))),
+      const alvo=cs.find(x=>x!==c&&chave(x)===chave(n))||n;
+      if(!await muda(livros.filter(l=>l.cat===c),()=>({cat:alvo})))return;
+      cfg.cats=[...new Set(cs.map(x=>x===c?alvo:x))];guardaCfg();mostra()}},el("h2",{},"Nome da categoria"),el("div",{},i,el("button",{class:"ouro"},"Salvar"))),
     k>0&&el("button",{class:"item",onclick:()=>move(-1)},el("span",{},"Subir esta estante")),
     k<cs.length-1&&el("button",{class:"item",onclick:()=>move(1)},el("span",{},"Descer esta estante")));
 }
 /* tábua grossa com o nome talhado */
 const letreiro=c=>{const n=c||SEM,t=n.length>13?"longo":"";
   return el(c?"button":"div",{class:"letreiro",...(c?{"aria-label":`Opções da categoria ${n}`,onclick:()=>opcoesCat(c)}:{})},el("span",{class:"talho "+t},n))};
+
+/* ---------- cópia de segurança ---------- */
+const CAMPOS=["titulo","arquivo","tamanho","paginas","estado","cat","marca","mexido","fim","desde"];
+/* o mesmo PDF pode voltar com outro nome: tamanho e páginas identificam */
+const mesmo=(a,b)=>a.paginas===b.paginas&&(a.tamanho===b.tamanho||a.arquivo===b.arquivo);
+const nomeLimpo=t=>t.replace(/[\\/:*?"<>|#&%]+/g," ").replace(/\s+/g," ").trim().slice(0,90)||"Livro";
+function baixa(blob,nome){const u=URL.createObjectURL(blob),a=el("a",{href:u,download:nome});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)}
+async function salvaPdf(l){
+  try{const b=await banco(["arquivos"],"readonly",s=>s.get(l.id));if(!b)throw new Error("arquivo ausente");
+    baixa(b,nomeLimpo(l.titulo)+".pdf");avisa("O PDF foi enviado para os downloads do telefone.")}
+  catch(e){console.error(e);avisa("Não consegui salvar o PDF deste livro.")}}
+function guardaCopia(){
+  const d=new Date(),dia=[d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,"0")).join("-");
+  const ls=[...livros,...(cfg.pend||[])].map(l=>Object.fromEntries(CAMPOS.map(c=>[c,l[c]])));
+  baixa(new Blob([JSON.stringify({app:"meus-livros",versao:1,quando:d.toISOString(),cats:categorias(),livros:ls},null,1)],{type:"application/json"}),`Meus Livros copia ${dia}.json`);
+  cfg.copia=Date.now();guardaCfg();avisa("Cópia criada nos downloads do telefone. Mande para o Drive para ficar segura.",null,8000);
+}
+/* o arquivo vem de fora: só entra o que tem a forma certa */
+function leCopia(t){
+  const j=JSON.parse(t);if(j?.app!=="meus-livros"||!Array.isArray(j.livros))throw new Error("não é uma cópia");
+  const n=(v,m=1e15)=>Number.isFinite(v)?Math.min(m,Math.max(0,Math.floor(v))):0,tx=(v,m)=>typeof v==="string"?v.replace(/\s+/g," ").trim().slice(0,m):"";
+  const ls=j.livros.slice(0,5000).filter(l=>l&&tx(l.titulo,300)&&n(l.paginas)).map(l=>({titulo:tx(l.titulo,300),arquivo:typeof l.arquivo==="string"?l.arquivo.slice(0,300):"",tamanho:n(l.tamanho),paginas:n(l.paginas),
+    estado:["novo","lendo","lido"].includes(l.estado)?l.estado:"novo",cat:tx(l.cat,60),marca:n(l.marca,n(l.paginas)),mexido:n(l.mexido),fim:n(l.fim),desde:n(l.desde)}));
+  return{quando:new Date(j.quando),cats:(Array.isArray(j.cats)?j.cats:[]).map(c=>tx(c,60)).filter(Boolean),livros:ls}}
+const daCopia=c=>({titulo:c.titulo,estado:c.estado,cat:c.cat,marca:c.marca,mexido:c.mexido,fim:c.fim});
+async function restaura(arq){
+  let c;try{if(arq.size>5e6)throw new Error("grande demais");c=leCopia(await arq.text())}
+  catch(e){console.error(e);avisa("Este arquivo não é uma cópia do Meus Livros. O nome dela começa com Meus Livros copia.",null,8000);return}
+  const resto=[...c.livros],pares=[];
+  for(const l of livros){const k=resto.findIndex(x=>mesmo(x,l));if(k>=0)pares.push([l,resto.splice(k,1)[0]])}
+  const quando=isNaN(c.quando)?"":` de ${c.quando.toLocaleDateString("pt-BR")}`;
+  abreFolha(el("h2",{},"Restaurar esta cópia?"),
+    el("p",{},pares.length?`Marcadores, categorias e títulos de ${pares.length===1?"1 livro":pares.length+" livros"} voltam a ser os da cópia${quando}.`:`Nenhum livro da cópia${quando} está no aplicativo agora.`),
+    resto.length&&el("p",{},`${resto.length===1?"1 livro da cópia não está":resto.length+" livros da cópia não estão"} aqui. Quando você adicionar o PDF, o marcador e a categoria voltam junto.`),
+    el("div",{class:"botoes"},el("button",{class:"leve",onclick:()=>folha.close()},"Cancelar"),el("button",{class:"ouro",onclick:async()=>{
+      folha.close();const antes=new Map(pares.map(([l])=>[l,{...l}])),cats=cfg.cats,pend=cfg.pend,de=new Map(pares);
+      if(!await muda(pares.map(p=>p[0]),l=>daCopia(de.get(l))))return;
+      cfg.cats=[...new Set([...c.cats,...(cats||[])])];cfg.pend=resto;const ok=guardaCfg();mostra();
+      avisa(ok?"Cópia restaurada.":"Os livros daqui foram restaurados, mas faltou espaço para lembrar dos que não estão aqui.",["Desfazer",async()=>{if(await muda([...antes.keys()],l=>antes.get(l))){cfg.cats=cats;cfg.pend=pend;guardaCfg();mostra()}}],9000);
+    }},"Restaurar")));
+}
+async function abreCopia(){
+  const firme=await navigator.storage?.persisted?.().catch(()=>false);
+  const it=(t,f)=>el("button",{class:"item",onclick:()=>{folha.close();f()}},el("span",{},t));
+  abreFolha(el("h2",{},"Cópia de segurança"),
+    el("p",{},"A cópia guarda marcadores, categorias, títulos e quais livros você leu. Os PDFs não vão nela: salve cada um pelos três pontinhos do livro."),
+    el("p",{},cfg.copia?`Última cópia: ${new Date(cfg.copia).toLocaleDateString("pt-BR")}.`:"Você ainda não fez nenhuma cópia."),
+    !firme&&el("p",{},"O navegador ainda não garantiu este espaço. Se o telefone ficar cheio, ele pode apagar os livros, então vale manter a cópia em dia."),
+    it("Guardar uma cópia agora",guardaCopia),it("Restaurar uma cópia",()=>$("#copia").click()));
+}
 
 /* ---------- início e biblioteca ---------- */
 const MAIS='<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
@@ -185,6 +258,8 @@ function capa(l){const u=capaUrl(l);
 const cartao=l=>el("div",{class:"livro"},el("div",{class:"vao"},capa(l)),
   el("button",{class:"etiqueta "+l.estado,"aria-label":`Opções de ${l.titulo}`,onclick:()=>opcoes(l)},el("span",{class:"nome"},curto(l)),el("span",{class:"info"},situacao(l)),svg(PONTOS)));
 const porTitulo=(a,b)=>partes(a)[0].localeCompare(partes(b)[0],"pt-BR",{numeric:true})||a.titulo.localeCompare(b.titulo,"pt-BR",{numeric:true});
+/* a ordem das estantes, depois a dos volumes, depois o título */
+const porEstante=()=>{const cs=categorias(),p=l=>{const i=cs.indexOf(l.cat);return i<0?cs.length:i};return(a,b)=>p(a)-p(b)||volume(a)-volume(b)||porTitulo(a,b)};
 const colunas=()=>Math.max(2,Math.min(7,Math.floor((Math.min(innerWidth,960)-8)/112)));
 const prateleira=(ls,n)=>el("div",{class:"prateleira",style:`--n:${n}`},...ls.map(cartao));
 const secao=(t,q,cor)=>el("h2",{class:"secao",style:`--cor:${cor}`},t,el("span",{},String(q)));
@@ -193,7 +268,7 @@ const corrida=ls=>el("div",{class:"corrida"},el("div",{class:"prateleira solta"}
 function mostra(){
   const lendo=livros.filter(l=>l.estado==="lendo").sort((a,b)=>(b.mexido||0)-(a.mexido||0)),
         lidos=livros.filter(l=>l.estado==="lido").sort((a,b)=>(b.fim||0)-(a.fim||0)),
-        novos=livros.filter(l=>l.estado==="novo").sort(porTitulo);
+        novos=livros.filter(l=>l.estado==="novo").sort(porEstante());
   const i=$("#inicio"),b=$("#biblioteca");
   /* início */
   const f=[el("div",{class:"cena"},el("h1",{},"Meus Livros"))];
@@ -212,14 +287,14 @@ function mostra(){
   i.replaceChildren(...f);i.querySelectorAll(".corrida").forEach((x,k)=>x.scrollLeft=rol[k]||0);
   /* biblioteca */
   const fs={todos:["Todos",livros],lendo:["Lendo",lendo],lidos:["Lidos",lidos],novos:["Para ler",novos]};
-  const lista=[...fs[filtro][1]].sort((a,b)=>volume(a)-volume(b)||porTitulo(a,b)),rolou=b.querySelector(".filtros")?.scrollLeft||0,n=colunas(),estantes=[];
+  const lista=[...fs[filtro][1]].sort(porEstante()),rolou=b.querySelector(".filtros")?.scrollLeft||0,n=colunas(),estantes=[];
   for(const c of[...categorias(),""]){const ls=lista.filter(l=>(l.cat||"")===c),filas=[];if(!ls.length)continue;
     for(let k=0;k<ls.length;k+=n)filas.push(prateleira(ls.slice(k,k+n),n));
     estantes.push(el("section",{class:"estante"},letreiro(c),...filas))}
-  b.replaceChildren(el("div",{class:"cena baixa"},el("h1",{},"Biblioteca")),
+  b.replaceChildren(el("div",{class:"cena baixa"},el("h1",{},"Biblioteca"),el("button",{class:"maisTopo","aria-label":"Adicionar livros",onclick:()=>$("#arquivos").click()},svg(MAIS))),
     el("div",{class:"filtros"},...Object.entries(fs).map(([k,[t,x]])=>el("button",{class:"f-"+k,"aria-pressed":String(k===filtro),onclick:()=>{filtro=k;mostra()}},t,el("b",{},String(x.length))))),
     ...estantes.length?estantes:[el("div",{class:"vazio"},el("p",{},livros.length?"Nenhum livro aqui por enquanto.":"Sua estante está vazia. Escolha os PDFs que estão no telefone."))],
-    el("div",{class:"mais"},botaoAdd()));
+    el("div",{class:"mais"},botaoAdd(),el("button",{class:"leve",onclick:abreCopia},"Cópia de segurança")));
   b.querySelector(".filtros").scrollLeft=rolou;
 }
 let nCol=colunas();addEventListener("resize",()=>{if(colunas()!==nCol){nCol=colunas();mostra()}});
@@ -227,19 +302,20 @@ function aba(a){for(const m of["inicio","biblioteca"])$("#"+m).hidden=m!==a;
   document.querySelectorAll("#abas button").forEach(x=>x.dataset.aba===a?x.setAttribute("aria-current","page"):x.removeAttribute("aria-current"));scrollTo(0,0)}
 document.querySelectorAll("#abas button").forEach(x=>x.onclick=()=>aba(x.dataset.aba));
 $("#arquivos").onchange=e=>{const f=[...e.target.files];e.target.value="";if(f.length)adiciona(f)};
+$("#copia").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)restaura(f)};
 
 /* ---------- leitura ---------- */
 const cv=$("#livro"),leitor=$("#leitor"),regua=$("#regua");
 let tela,leitura=null,abrindo=false;
 const cfg=(()=>{try{return JSON.parse(localStorage.getItem("meus-livros"))||{}}catch{return{}}})();
-const guardaCfg=()=>{try{localStorage.setItem("meus-livros",JSON.stringify(cfg))}catch{}};
+const guardaCfg=()=>{try{localStorage.setItem("meus-livros",JSON.stringify(cfg));return true}catch(e){console.error(e);return false}};
 const calmo=matchMedia("(prefers-reduced-motion:reduce)");
 const pinca=(v,a,b)=>Math.min(b,Math.max(a,v));
 
 class Leitura{
   constructor(l,doc,prop){
     this.l=l;this.doc=doc;this.N=doc.numPages;this.prop=prop;this.cur=pinca(l.marca||1,1,this.N);
-    this.folhas=new Map();this.fazendo=new Map();this.z=1;this.tx=this.ty=0;this.dobra=null;this.vivo=true;this.fitas=new Map();
+    this.folhas=new Map();this.z=1;this.tx=this.ty=0;this.dobra=null;this.vivo=true;this.fitas=new Map();
     if(l.marca)this.fitas.set(l.marca,1);
     this.mede();
   }
@@ -254,7 +330,7 @@ class Leitura{
     if(pw!==this.pw){this.pw=pw;this.ph=Math.round(pw/this.prop);this.esquece()}
     if((h<480)!==this.baixo){this.baixo=h<480;leitor.classList.toggle("limpo",this.baixo)}this.z=1;this.tx=this.ty=0;this.dobra=null;this.carrega();
   }
-  esquece(){this.folhas.clear();this.fazendo.clear();tela.limpa()}
+  esquece(){this.folhas.clear();tela.limpa()}
   /* páginas à vista para uma posição */
   vis(n){if(!this.dupla)return{L:0,R:n};const s=n>>1;return{L:2*s,R:2*s+1}}
   passo(n,d){if(!this.dupla){const m=n+d;return m>=1&&m<=this.N?m:0}
@@ -262,7 +338,7 @@ class Leitura{
   carrega(){
     const quer=[],v=n=>{if(!n)return;const{L,R}=this.vis(n);for(const p of[R,L])if(p>=1&&p<=this.N&&!quer.includes(p))quer.push(p)};
     v(this.cur);const a=this.passo(this.cur,1),b=this.passo(this.cur,-1);v(a);v(b);if(a)v(this.passo(a,1));
-    for(const n of[...this.folhas.keys()])if(!quer.includes(n)){this.folhas.delete(n);tela.tira(n)}
+    for(const n of[...this.folhas.keys()])if(!quer.includes(n)){this.folhas.delete(n);tela.tira(n);this.doc.getPage(n).then(p=>p.cleanup()).catch(()=>{})}
     this.quer=quer;this.fila();
   }
   async fila(){
@@ -330,7 +406,12 @@ class Leitura{
   }
   termina(){const d=this.dobra;this.dobra=null;if(d&&d.vai)this.vai(d.alvo);else this.suja()}
   vira(s){if(!this.comeca(s,this.H*.86)){if(s>0)this.fim();return}this.solta(true,680,this.H*.13)}
-  vai(n){this.cur=pinca(n,1,this.N);this.unzoom();this.carrega();this.suja();this.barras();if(this.ultima())this.fim()}
+  vai(n,pulo){this.cur=pinca(n,1,this.N);this.unzoom();this.carrega();this.suja();this.barras();if(!pulo&&this.ultima())this.fim()}
+  /* ir longe de uma vez: sempre dá para voltar */
+  salta(n){
+    this.termina();const de=this.cur;this.vai(n,true);const v=this.vis(this.cur);
+    if(v.R===de||v.L===de||Math.abs(this.cur-de)<2)return;
+    avisa(`Você foi para a página ${this.cur}.`,[`Voltar para a ${de}`,()=>{if(this.vivo){this.termina();this.vai(de,true)}}],12000)}
   ultima(){return !this.passo(this.cur,1)}
   fim(){if(this.l.estado!=="lido")avisa("Você chegou ao fim do livro.",["Marcar como lido",()=>estado(this.l,"lido")],12000)}
   /* zoom */
@@ -349,13 +430,14 @@ class Leitura{
   }
   /* marcador */
   async marca(){
-    const l=this.l,antes={marca:l.marca,estado:l.estado,mexido:l.mexido},v=this.vis(this.cur),n=this.dupla?Math.max(1,v.L):this.cur;
-    if(this.marcada()){l.marca=0;await salva(l);this.marcaMudou(antes.marca);mostra();avisa("Marcador retirado.",["Desfazer",()=>this.volta(antes)]);return}
-    l.marca=n;l.estado="lendo";l.mexido=Date.now();await salva(l);
-    this.marcaMudou(antes.marca);mostra();
-    if(antes.marca)avisa(`Marcador passou da página ${antes.marca} para a ${n}.`,["Desfazer",()=>this.volta(antes)]);else avisa(`Página ${n} marcada.`,null,2500);
+    this.termina(); /* a folha ainda virando conta como virada */
+    const l=this.l,antes={marca:l.marca,estado:l.estado,mexido:l.mexido},v=this.vis(this.cur),n=this.dupla?Math.max(1,v.L):this.cur,tira=this.marcada();
+    if(!await muda(l,()=>tira?{marca:0}:{marca:n,estado:"lendo",mexido:Date.now()}))return;
+    if(this.vivo)this.marcaMudou(antes.marca);mostra();
+    if(tira)avisa("Marcador retirado.",["Desfazer",()=>this.volta(antes)]);
+    else if(antes.marca)avisa(`Marcador passou da página ${antes.marca} para a ${n}.`,["Desfazer",()=>this.volta(antes)]);else avisa(`Página ${n} marcada.`,null,2500);
   }
-  async volta(a){const m=this.l.marca;Object.assign(this.l,a);await salva(this.l);mostra();if(this.vivo)this.marcaMudou(m)}
+  async volta(a){const m=this.l.marca;if(!await muda(this.l,()=>a))return;mostra();if(this.vivo)this.marcaMudou(m)}
   marcada(){const m=this.l.marca;if(!m)return false;const{L,R}=this.vis(this.cur);return m===R||m===L}
   marcaMudou(velha){
     const m=this.l.marca;if(velha&&velha!==m){this.fitas.delete(velha);this.sobe(velha)}
@@ -366,7 +448,7 @@ class Leitura{
   barras(){
     const{L,R}=this.vis(this.cur),l=this.l;regua.max=this.N;regua.value=this.cur;regua.style.setProperty("--p",(this.cur-1)/Math.max(1,this.N-1)*100+"%");
     $("#lPag").textContent=this.dupla&&L>0&&R<=this.N?`${L} e ${R} de ${this.N}`:`${this.dupla&&L>0?L:this.cur} de ${this.N}`;
-    const m=this.marcada(),b=$("#marcar");b.classList.toggle("posta",m);b.lastElementChild.textContent=m?"Marcada":"Marcar página";b.setAttribute("aria-pressed",m);
+    const m=this.marcada(),b=$("#marcar");b.classList.toggle("posta",m);b.lastElementChild.textContent=m?"Marcada":l.marca?"Marcar":"Marcar página";b.setAttribute("aria-pressed",m);
     const i=$("#irMarca");i.hidden=!l.marca||m;i.textContent=`Ir para a ${l.marca}`;i.setAttribute("aria-label",`Ir para o marcador, página ${l.marca}`);
   }
   fecha(){this.vivo=false;tela?.limpa();this.doc.destroy()}
@@ -386,34 +468,35 @@ async function le(l){
     leitor.hidden=false;leitor.classList.toggle("limpo",innerHeight<480);document.body.classList.add("lendoAgora");$("#app").inert=true;
     tela??=new Tela(cv,()=>{for(const n of leitura?.folhas.keys()||[])leitura.sobe(n);leitura?.suja()});
     $("#lTitulo").textContent=partes(l)[0];leitura=new Leitura(l,doc,v.width/v.height);tela.madeira("arte/mesa.webp").then(()=>leitura?.suja());leitura.barras();leitura.suja();
-    history.pushState({leitor:1},"");acesa();cv.focus({preventScroll:true});
-  }catch(e){console.error(e);doc?.destroy();leitor.hidden=true;$("#app").inert=false;document.body.classList.remove("lendoAgora");avisa("Não consegui abrir este livro. Apague e adicione o PDF de novo.")}
+    history.pushState({leitor:1},"");acesa();cv.focus({preventScroll:true});$("#gestos").hidden=!!cfg.dica;
+  }catch(e){console.error(e);doc?.destroy();leitor.hidden=true;$("#app").inert=false;document.body.classList.remove("lendoAgora");avisa(e?.message==="arquivo ausente"||e?.name==="InvalidPDFException"?"O PDF deste livro não está mais guardado aqui. Adicione o mesmo PDF de novo: o marcador continua.":"Não consegui abrir agora. Feche o aplicativo e abra de novo. Seu livro continua guardado, não precisa apagar.",null,12000)}
   abrindo=false;
 }
 function fechaLeitura(){
-  if(!leitura)return;const r=leitura,n=r.cur,l=r.l,solta=!r.marcada()&&n>1&&l.estado!=="lido";
+  if(!leitura)return;if(leitura.dobra?.anima)leitura.termina();const r=leitura,n=r.cur,l=r.l,solta=!r.marcada()&&n>1&&l.estado!=="lido";
   r.fecha();leitura=null;leitor.hidden=true;$("#app").inert=false;document.body.classList.remove("lendoAgora");trava?.release?.().catch(()=>{});trava=null;if(folha.open)folha.close();$("#aviso").hidden=true;mostra();
   /* nada é salvo sozinho: só lembra que dá para marcar */
-  if(solta)avisa(`Você saiu na página ${n} sem marcar.`,["Marcar",async()=>{l.marca=n;l.estado="lendo";l.mexido=Date.now();await salva(l);mostra();avisa(`Página ${n} marcada.`,null,2500)}],9000);
+  if(solta)avisa(`Você saiu na página ${n} sem marcar.`,["Marcar",async()=>{if(!await muda(l,()=>({marca:n,estado:"lendo",mexido:Date.now()})))return;mostra();avisa(`Página ${n} marcada.`,null,2500)}],9000);
 }
 addEventListener("popstate",fechaLeitura);
 $("#sair").onclick=()=>history.back();
 $("#marcar").onclick=()=>leitura?.marca();
-$("#irMarca").onclick=()=>leitura?.vai(leitura.l.marca);
+$("#irMarca").onclick=()=>leitura?.salta(leitura.l.marca);
+$("#entendi").onclick=()=>{$("#gestos").hidden=true;cfg.dica=1;guardaCfg()};
 regua.oninput=()=>{const n=+regua.value;$("#lPag").textContent=`${n} de ${regua.max}`;regua.style.setProperty("--p",(n-1)/Math.max(1,regua.max-1)*100+"%")};
-regua.onchange=()=>{leitura?.termina();leitura?.vai(+regua.value)};
+regua.onchange=()=>leitura?.salta(+regua.value);
 $("#bTom").onclick=()=>{cfg.tom=((cfg.tom||0)+1)%3;guardaCfg();leitura?.suja();avisa(["Página branca","Página sépia","Página escura"][cfg.tom],null,1400)};
-$("#bSumario").onclick=async()=>{
+$("#lPag").onclick=$("#bSumario").onclick=async()=>{
   const r=leitura;if(!r)return;const itens=[];
-  try{const anda=async(o,nv)=>{for(const i of o||[]){if(itens.length>400)return;let d=i.dest;try{if(typeof d==="string")d=await r.doc.getDestination(d);
+  try{const anda=async(o,nv)=>{for(const i of o||[]){if(itens.length>=3000)return;let d=i.dest;try{if(typeof d==="string")d=await r.doc.getDestination(d);
       if(d){const p=typeof d[0]==="number"?d[0]:await r.doc.getPageIndex(d[0]);itens.push([i.title,p+1,nv])}}catch{}await anda(i.items,nv+1)}};
     await anda(await r.doc.getOutline(),0)}catch{}
   if(leitura!==r)return;
-  if(!itens.length){ /* sem sumário no arquivo: vai pelo número */
-    const i=el("input",{type:"text",inputmode:"numeric","aria-label":"Número da página",placeholder:`1 a ${r.N}`});
-    abreFolha(el("form",{onsubmit:e=>{e.preventDefault();const n=parseInt(i.value);folha.close();if(n)r.vai(n)}},el("h2",{},"Ir para a página"),el("p",{},"Este PDF não traz sumário. Digite o número da página."),i,el("div",{class:"botoes"},el("button",{class:"ouro"},"Ir"))));i.focus();return}
+  const i=el("input",{type:"text",inputmode:"numeric",enterkeyhint:"go","aria-label":"Número da página",placeholder:`Página, de 1 a ${r.N}`});
+  const topo=el("form",{class:"irPara",onsubmit:e=>{e.preventDefault();const n=parseInt(i.value);if(!n){i.focus();return}folha.close();r.salta(n)}},el("h2",{},"Ir para"),el("div",{},i,el("button",{class:"ouro"},"Ir")));
+  if(!itens.length){abreFolha(topo,el("p",{class:"semSumario"},"Este PDF não traz sumário."));return}
   let at=-1;itens.forEach((x,k)=>{if(x[1]<=r.cur)at=k});
-  abreFolha(el("h2",{},"Sumário"),...itens.map(([t,p,nv],k)=>el("button",{class:"item",style:nv?`padding-left:${nv*18+(k===at?14:0)}px`:null,"aria-current":k===at?"true":null,onclick:()=>{folha.close();r.vai(p)}},el("span",{},t),el("span",{},String(p)))));
+  abreFolha(topo,...itens.map(([t,p,nv],k)=>el("button",{class:"item",style:nv?`padding-left:${nv*18+(k===at?14:0)}px`:null,"aria-current":k===at?"true":null,onclick:()=>{folha.close();r.salta(p)}},el("span",{},t),el("span",{},String(p)))));
   folha.querySelector("[aria-current]")?.scrollIntoView({block:"center"});
 };
 

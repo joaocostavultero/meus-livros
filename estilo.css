@@ -57,7 +57,9 @@ main p{color:var(--suave);max-width:34em}
 .nota,.vazio{margin:0 18px}
 .vazio{padding:14px 0 8px}
 .vazio .ouro{margin-top:20px}
-.mais{display:flex;justify-content:center;margin-top:30px}
+.mais{display:flex;flex-wrap:wrap;gap:14px;justify-content:center;margin:30px 18px 0}
+.maisTopo{position:absolute;z-index:1;right:14px;top:calc(14px + env(safe-area-inset-top));width:50px;height:50px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(#ffdc8a,#ffb02e);color:#43190e;box-shadow:inset 0 -3px #d9791f,0 4px 14px #000a}
+.maisTopo svg{stroke-width:2.6}
 
 .filtros{display:flex;gap:6px;overflow-x:auto;padding:12px 8px 18px;scrollbar-width:none}
 .filtros button{--c:#ffbf4d;display:flex;align-items:center;flex:1 0 auto;justify-content:center;gap:5px;white-space:nowrap;min-height:44px;padding:0 10px;border-radius:22px;font-weight:600;background:#0004;box-shadow:inset 0 0 0 2px var(--c)}
@@ -100,6 +102,12 @@ dialog .nova input{flex:1;min-width:0;margin:0}
 dialog{border:0;color:var(--texto);background:linear-gradient(#4a2456,#321a3e);width:min(520px,100%);max-width:none;max-height:80dvh;margin:auto auto 0;padding:26px 20px calc(20px + env(safe-area-inset-bottom));border-radius:20px 20px 0 0;overflow:auto;box-shadow:inset 0 3px var(--ouro)}
 dialog::backdrop{background:#12061ab8}
 dialog h2{font-size:21px;margin-bottom:14px;color:#ffe2a3}
+dialog h2:focus{outline:0}
+dialog input::placeholder{color:#d9bfd0;opacity:1}
+.irPara{position:sticky;top:-26px;border-radius:20px 20px 0 0;z-index:1;margin:-26px -20px 0;padding:26px 20px 14px;background:#4a2456;box-shadow:inset 0 3px var(--ouro)}
+.irPara div{display:flex;gap:10px}
+dialog .irPara input{flex:1;min-width:0;margin:0}
+.semSumario{margin-top:4px}
 dialog p{color:var(--suave);margin-bottom:16px}
 dialog .item{display:flex;justify-content:space-between;gap:16px;width:100%;min-height:52px;align-items:center;border-top:1px solid #ffffff22;padding:10px 0}
 dialog .item span:last-child:not(:first-child){color:var(--ouro);font-variant-numeric:tabular-nums}
@@ -121,11 +129,19 @@ dialog input[type=text]{width:100%;min-height:52px;padding:8px 14px;background:#
 .ico{width:48px;height:48px;display:grid;place-items:center}
 .pe{bottom:0;padding:18px 16px calc(12px + env(safe-area-inset-bottom));background:linear-gradient(#1a090300,#1a0903f2 45%)}
 .pe .linha{display:flex;align-items:center;gap:12px;font-variant-numeric:tabular-nums}
-#lPag{flex:1;white-space:nowrap;font-weight:600}
+#lPag{flex:1;min-height:48px;white-space:nowrap;font-weight:600}
 .texto{min-height:48px;font-weight:600;color:var(--ouro);text-decoration:underline;text-underline-offset:4px;white-space:nowrap}
-.fita{display:flex;align-items:center;gap:6px;min-height:48px;padding:0 18px 0 12px;font-weight:700;background:linear-gradient(#ea4a5f,#c11f3b);color:#fff;border-radius:24px;white-space:nowrap;box-shadow:inset 0 -3px #8d1229,0 3px 12px #0007;text-shadow:none}
+.fita{display:flex;align-items:center;gap:6px;min-height:48px;padding:0 18px 0 12px;font-weight:700;background:linear-gradient(#d4374d,#b81a36);color:#fff;border-radius:24px;white-space:nowrap;box-shadow:inset 0 -3px #8d1229,0 3px 12px #0007;text-shadow:none}
 .fita.posta{background:#fff1d6;color:#7a1730;box-shadow:inset 0 -3px #e0b878}
 .fita.posta svg{fill:var(--fita);stroke:var(--fita)}
+/* primeira leitura: onde tocar */
+#gestos{position:absolute;inset:0;display:flex;flex-direction:column;background:#140619d9}
+.zonas{flex:1;display:grid;grid-template-columns:27% 1fr 27%}
+.zonas p{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:10px;text-align:center;font-weight:600;line-height:1.3}
+.zonas p:nth-child(2){border:dashed #ffbf4daa;border-width:0 2px}
+.zonas svg{width:40px;height:40px;color:var(--ouro)}
+.outros{padding:20px 24px calc(28px + env(safe-area-inset-bottom));text-align:center;border-top:2px dashed #ffbf4daa}
+.outros p{max-width:30em;margin:0 auto 16px}
 .limpo .topo{transform:translateY(-100%);visibility:hidden}
 .limpo .pe{transform:translateY(100%);visibility:hidden}
 #regua{-webkit-appearance:none;appearance:none;display:block;width:100%;height:36px;background:none;touch-action:none}
